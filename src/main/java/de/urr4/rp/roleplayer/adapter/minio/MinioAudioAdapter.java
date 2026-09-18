@@ -21,16 +21,18 @@ public class MinioAudioAdapter implements AudioStore {
     private final S3Client s3Client;
     private final S3Presigner presigner;
     private final String bucket;
+    private final MinioBucketReadiness.LazyBucket lazyBucket;
 
     public MinioAudioAdapter(S3Client s3Client, S3Presigner presigner, @Value("${minio.bucket}") String bucket) {
         this.s3Client = s3Client;
         this.presigner = presigner;
         this.bucket = bucket;
-        MinioBucketReadiness.ensureBucketExists(s3Client, bucket);
+        this.lazyBucket = new MinioBucketReadiness.LazyBucket(s3Client, bucket);
     }
 
     @Override
     public String store(String objectKey, byte[] data, String contentType) {
+        lazyBucket.ensureReady();
         s3Client.putObject(
                 PutObjectRequest.builder()
                         .bucket(bucket)
@@ -57,6 +59,7 @@ public class MinioAudioAdapter implements AudioStore {
 
     @Override
     public byte[] fetch(String objectKey) {
+        lazyBucket.ensureReady();
         try (var response = s3Client.getObject(GetObjectRequest.builder().bucket(bucket).key(objectKey).build())) {
             return response.readAllBytes();
         } catch (java.io.IOException e) {
@@ -66,6 +69,7 @@ public class MinioAudioAdapter implements AudioStore {
 
     @Override
     public void delete(String objectKey) {
+        lazyBucket.ensureReady();
         s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(objectKey).build());
     }
 }

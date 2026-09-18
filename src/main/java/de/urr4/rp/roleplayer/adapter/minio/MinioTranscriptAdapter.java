@@ -21,16 +21,18 @@ public class MinioTranscriptAdapter implements TranscriptStore {
     private final S3Client s3Client;
     private final S3Presigner presigner;
     private final String bucket;
+    private final MinioBucketReadiness.LazyBucket lazyBucket;
 
     public MinioTranscriptAdapter(S3Client s3Client, S3Presigner presigner, @Value("${minio.bucket}") String bucket) {
         this.s3Client = s3Client;
         this.presigner = presigner;
         this.bucket = bucket;
-        MinioBucketReadiness.ensureBucketExists(s3Client, bucket);
+        this.lazyBucket = new MinioBucketReadiness.LazyBucket(s3Client, bucket);
     }
 
     @Override
     public String store(String objectKey, byte[] jsonBytes) {
+        lazyBucket.ensureReady();
         s3Client.putObject(
                 PutObjectRequest.builder()
                         .bucket(bucket)
@@ -57,6 +59,7 @@ public class MinioTranscriptAdapter implements TranscriptStore {
 
     @Override
     public void delete(String objectKey) {
+        lazyBucket.ensureReady();
         s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(objectKey).build());
     }
 }

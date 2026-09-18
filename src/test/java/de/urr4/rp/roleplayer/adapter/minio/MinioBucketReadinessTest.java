@@ -69,4 +69,34 @@ class MinioBucketReadinessTest {
 
         verify(s3Client, times(3)).headBucket(any(HeadBucketRequest.class));
     }
+
+    @Test
+    void lazyBucketOnlyChecksOnceAcrossMultipleCalls() {
+        S3Client s3Client = mock(S3Client.class);
+        when(s3Client.headBucket(any(HeadBucketRequest.class))).thenReturn(HeadBucketResponse.builder().build());
+
+        MinioBucketReadiness.LazyBucket lazyBucket =
+                new MinioBucketReadiness.LazyBucket(s3Client, "my-bucket", 3, NO_DELAY);
+        lazyBucket.ensureReady();
+        lazyBucket.ensureReady();
+        lazyBucket.ensureReady();
+
+        verify(s3Client, times(1)).headBucket(any(HeadBucketRequest.class));
+    }
+
+    @Test
+    void lazyBucketDoesNotCacheAFailedAttemptAndRetriesOnNextCall() {
+        S3Client s3Client = mock(S3Client.class);
+        when(s3Client.headBucket(any(HeadBucketRequest.class)))
+                .thenThrow(S3Exception.builder().message("connection refused").build())
+                .thenReturn(HeadBucketResponse.builder().build());
+
+        MinioBucketReadiness.LazyBucket lazyBucket =
+                new MinioBucketReadiness.LazyBucket(s3Client, "my-bucket", 1, NO_DELAY);
+
+        assertThatThrownBy(lazyBucket::ensureReady).isInstanceOf(IllegalStateException.class);
+        lazyBucket.ensureReady();
+
+        verify(s3Client, times(2)).headBucket(any(HeadBucketRequest.class));
+    }
 }

@@ -2,7 +2,7 @@
 # run-local.sh — run the Roleplayer stack locally with no external services.
 #
 # Starts the Spring Boot backend under the "local" profile (in-memory stub
-# repositories instead of SQLite, in-memory PDF store instead of MinIO — see
+# repositories instead of SQLite, in-memory object store instead of files — see
 # adapter/memory/ and application-local.properties) and the Vite frontend dev
 # server, side by side. All data is volatile and reset whenever the backend
 # restarts — this is purely for quick local dev/demo purposes, not for

@@ -103,21 +103,15 @@ networks:
 
 This is what `docker-compose.yml` does now. The container shares the Pi's
 network stack directly, so Discord's UDP voice traffic is no longer NATed.
-This is also why `MINIO_ENDPOINT` was changed from `http://minio:9000` (the
-overlay-network service name, no longer resolvable once `app` is on the
-`host` network instead of `internal`) to `http://localhost:9004` (MinIO's
-host-published port) — `app` and `minio` no longer share a Docker network, so
-they must talk to each other via the host's published ports.
 
 If you still see join/leave loops or `ERROR_LOST_CONNECTION` after
 redeploying with this change, check:
 - The Pi's firewall isn't blocking outbound/inbound UDP.
 - You actually redeployed the *new* stack config (`docker stack deploy`
-  again after pulling) — Swarm won't pick up compose file changes
-  automatically.
+  again, see the checklist in `docker-compose.yml`) — Swarm won't pick up
+  compose file changes automatically.
 - `docker service inspect roleplayer_app` shows it's attached to the `host`
   network (not `roleplayer_internal` or an auto-created `roleplayer_default`)
-  — `redeploy.sh` detects a mismatch here automatically and does a full
-  `docker stack rm` + redeploy, since Swarm can't migrate a running service's
-  network attachment in place.
+  — if it is, run `docker stack rm roleplayer` and deploy the stack again,
+  since Swarm can't migrate a running service's network attachment in place.
 

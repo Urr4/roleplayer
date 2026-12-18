@@ -7,6 +7,8 @@ import de.urr4.rp.roleplayer.domain.port.out.WorldBuildingClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -50,6 +52,7 @@ public class OllamaWorldBuildingClient implements WorldBuildingClient {
     private final RestClient restClient;
     private final RestClient healthCheckRestClient;
     private final ObjectMapper objectMapper;
+    private final RestClient pullRestClient;
     private final String model;
 
     public OllamaWorldBuildingClient(@Value("${ollama.base-url}") String baseUrl,
@@ -65,8 +68,43 @@ public class OllamaWorldBuildingClient implements WorldBuildingClient {
         healthCheckRequestFactory.setReadTimeout(HEALTH_CHECK_TIMEOUT);
         this.healthCheckRestClient = RestClient.builder().baseUrl(baseUrl).requestFactory(healthCheckRequestFactory).build();
 
+        SimpleClientHttpRequestFactory pullRequestFactory = new SimpleClientHttpRequestFactory();
+        pullRequestFactory.setConnectTimeout(CONNECT_TIMEOUT);
+        pullRequestFactory.setReadTimeout(Duration.ofMinutes(60));
+        this.pullRestClient = RestClient.builder().baseUrl(baseUrl).requestFactory(pullRequestFactory).build();
+
         this.objectMapper = objectMapper;
         this.model = model;
+    }
+
+    // Downloads the configured model if Ollama doesn't have it yet. Runs in the
+    // background after startup and never fails the application.
+    @EventListener(ApplicationReadyEvent.class)
+    public void ensureModelInBackground() {
+        Thread.ofVirtual().name("ollama-model-check").start(() -> {
+            try {
+                JsonNode tags = healthCheckRestClient.get().uri("/api/tags").retrieve().body(JsonNode.class);
+                String tagged = model.contains(":") ? model : model + ":latest";
+                boolean installed = false;
+                if (tags != null) {
+                    for (JsonNode m : tags.path("models")) {
+                        String name = m.path("name").asText();
+                        if (name.equals(model) || name.equals(tagged)) {
+                            installed = true;
+                        }
+                    }
+                }
+                if (!installed) {
+                    log.info("Ollama-Modell {} fehlt, lade es herunter ...", model);
+                    pullRestClient.post().uri("/api/pull")
+                            .body(Map.of("model", model, "stream", false))
+                            .retrieve().toBodilessEntity();
+                    log.info("Ollama-Modell {} bereit", model);
+                }
+            } catch (RuntimeException e) {
+                log.warn("Ollama-Modellpruefung uebersprungen: {}", e.getMessage());
+            }
+        });
     }
 
     @Override
